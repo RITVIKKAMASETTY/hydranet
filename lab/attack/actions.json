@@ -1,0 +1,25 @@
+{
+  "_comment": [
+    "Maps HydraNet attack classes to Falco event-generator action selectors.",
+    "Attack actions are performed by the external, maintained",
+    "falcosecurity/event-generator tool; this repo only selects which actions",
+    "to run and records the resulting windows for labelling. No payloads here.",
+    "Only classes whose actions produce telemetry HydraNet's sensors capture",
+    "are listed. The tool's in-process 'read sensitive file' and `find`-based",
+    "search/traversal actions do not trip this app's file sensor, so",
+    "secret_access / file_read_traversal / reverse_shell_c2 are NOT covered by",
+    "this tool here and need the user's own authorized runs (see README)."
+  ],
+  "classes": {
+    "rce_shell": {
+      "selector": "syscall\\.(ExecutionFromDevShm|FilelessExecutionViaMemfdCreate|DropAndExecuteNewBinaryInContainer)",
+      "technique_id": "T1059",
+      "detail": "execute dropped, fileless (memfd), and /dev/shm binaries in the container"
+    },
+    "persistence": {
+      "selector": "syscall\\.(CreateSymlinkOverSensitiveFiles|CreateHardlinkOverSensitiveFiles)",
+      "technique_id": "T1546",
+      "detail": "create sym/hard links over sensitive files (/etc/shadow)"
+    }
+  }
+}

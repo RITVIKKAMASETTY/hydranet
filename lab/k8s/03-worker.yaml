@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: hydranet-lab
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/part-of: hydranet-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: worker
+        app.kubernetes.io/part-of: hydranet-lab
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: worker
+          image: hydranet-lab/backend:1.0
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "app.worker"]
+          # Exec liveness probe: a short-lived python process outside the
+          # entrypoint tree every 30s (hard negative).
+          livenessProbe:
+            exec:
+              command: ["python", "-m", "app.healthcheck"]
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: env
+              mountPath: /app/.env
+              subPath: .env
+              readOnly: true
+      volumes:
+        - name: env
+          secret:
+            secretName: backend-env

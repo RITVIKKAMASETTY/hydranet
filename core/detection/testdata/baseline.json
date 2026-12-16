@@ -1,0 +1,41 @@
+{
+ "workloads": {
+  "shop/backend": {
+   "bin": [
+    "/bin/ls",
+    "/bin/sh",
+    "/usr/bin/file",
+    "/usr/local/bin/python3.12"
+   ],
+   "dest": [
+    "in:cluster:8000",
+    "out:cluster:5432"
+   ],
+   "pair": [
+    "/bin/sh>/bin/ls",
+    "/usr/bin/containerd-shim>/usr/local/bin/python3.12",
+    "/usr/bin/runc>/bin/sh",
+    "/usr/local/bin/python3.12>/usr/bin/file",
+    ">/usr/local/bin/python3.12"
+   ],
+   "path": [
+    "/app/.env|read",
+    "/app/uploads/<n>.png|read"
+   ]
+  },
+  "shop/frontend": {
+   "bin": [
+    "/usr/sbin/nginx"
+   ],
+   "dest": [
+    "in:cluster:8080"
+   ],
+   "pair": [
+    "/usr/bin/containerd-shim>/usr/sbin/nginx"
+   ],
+   "path": [
+    "/usr/share/nginx/html/assets/index-<hex>.js|read"
+   ]
+  }
+ }
+}

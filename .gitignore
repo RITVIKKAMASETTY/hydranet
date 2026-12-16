@@ -1,0 +1,21 @@
+
+# Lab frontend build output
+lab/frontend/node_modules/
+lab/frontend/dist/
+
+# Traffic generator
+lab/traffic/.venv/
+lab/traffic/runs/
+__pycache__/
+
+# Detection dataset tooling
+detection/dataset/.venv/
+detection/dataset/data/
+
+# Detection model
+detection/model/.venv/
+detection/model/artifacts/
+
+# Attack-run raw telemetry (regenerable; keep runlog.jsonl + manifest.json)
+lab/attack/runs/*/events/
+lab/attack/runs/**/events/

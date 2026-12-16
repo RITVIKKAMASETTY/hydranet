@@ -1,0 +1,34 @@
+{
+  "_comment": [
+    "Maps public-dataset scenarios / attack types to HydraNet classes (detection/README.md).",
+    "null = no matching HydraNet class: exploit-time events stay benign with in_attack_window=true,",
+    "so build_dataset.py marks overlapping windows exclude_recommended.",
+    "These are best-effort mappings by the primary effect of each exploit; review them, and check",
+    "the LID-DS scenario folder names against your download (unlisted scenarios are treated as null)."
+  ],
+  "lidds2021": {
+    "Bruteforce_CWE-307": null,
+    "CVE-2012-2122": null,
+    "CVE-2014-0160": "secret_access",
+    "CVE-2017-7529": "secret_access",
+    "CVE-2017-12635_6": "rce_shell",
+    "CVE-2018-3760": "file_read_traversal",
+    "CVE-2019-5418": "file_read_traversal",
+    "CVE-2020-9484": "rce_shell",
+    "CVE-2020-13942": "rce_shell",
+    "CVE-2020-23839": null,
+    "CWE-89-SQL-injection": null,
+    "EPS_CWE-434": "rce_shell",
+    "PHP_CWE-434": "rce_shell",
+    "Juice-Shop": null,
+    "ZipSlip": "persistence"
+  },
+  "adfa_ld": {
+    "Adduser": "persistence",
+    "Hydra_FTP": null,
+    "Hydra_SSH": null,
+    "Java_Meterpreter": "reverse_shell_c2",
+    "Meterpreter": "reverse_shell_c2",
+    "Web_Shell": "rce_shell"
+  }
+}
