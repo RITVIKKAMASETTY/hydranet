@@ -43,6 +43,23 @@ spec:
               value: kube-system,kube-public,kube-node-lease,cilium-secrets,hydranet-system,hydranet-demo,cert-manager
             - name: SOCKETPATH
               value: /var/run/tetragon/tetragon.sock
+            # Pod and Service CIDRs, used to classify connection destinations.
+            # k3s: 10.42.0.0/16,10.43.0.0/16  minikube: 10.244.0.0/16,10.96.0.0/12
+            - name: CLUSTER_CIDRS
+              value: 10.42.0.0/16,10.43.0.0/16
+            # Set to /var/lib/hydranet/export to record events for datasets.
+            - name: EXPORT_DIR
+              value: ""
+            - name: LOG_EVENTS
+              value: "false"
+            # Behavioural detection (core/detection). Set DETECTION_MODEL_DIR to
+            # /etc/hydranet/model after creating the hydranet-detection-model
+            # ConfigMap (see detection/model/README.md). DETECTION_MODE "observe"
+            # only logs decisions; "enforce" isolates Pods on isolate decisions.
+            - name: DETECTION_MODEL_DIR
+              value: ""
+            - name: DETECTION_MODE
+              value: observe
           ports:
             - name: webhook
               containerPort: 9443
@@ -77,6 +94,11 @@ spec:
             - name: tetragon-socket
               mountPath: /var/run/tetragon
               readOnly: true
+            - name: export
+              mountPath: /var/lib/hydranet/export
+            - name: detection-model
+              mountPath: /etc/hydranet/model
+              readOnly: true
       volumes:
         - name: webhook-tls
           secret:
@@ -86,6 +108,14 @@ spec:
           hostPath:
             path: /var/run/tetragon
             type: Directory
+        - name: export
+          hostPath:
+            path: /var/lib/hydranet/export
+            type: DirectoryOrCreate
+        - name: detection-model
+          configMap:
+            name: hydranet-detection-model
+            optional: true
 ---
 apiVersion: v1
 kind: Service

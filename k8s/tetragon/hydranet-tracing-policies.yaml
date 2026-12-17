@@ -1,0 +1,194 @@
+# Tetragon TracingPolicies used by HydraNet's behavioural detection.
+#
+# Process exec/exit events are produced by Tetragon by default; these
+# policies add the context needed to tell normal application behaviour
+# apart from attacker activity: which sensitive files are touched, where
+# processes connect, who connects in, and privilege / namespace changes.
+#
+# Apply:  kubectl apply -f k8s/tetragon/hydranet-tracing-policies.yaml
+# Check:  kubectl get tracingpolicies
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: hydranet-file-access
+spec:
+  kprobes:
+    - call: "security_file_permission"
+      syscall: false
+      args:
+        - index: 0
+          type: "file"
+        - index: 1
+          type: "int" # MAY_EXEC=1, MAY_WRITE=2, MAY_READ=4
+      selectors:
+        # Credentials, secrets and account data (read or write).
+        - matchArgs:
+            - index: 0
+              operator: "Prefix"
+              values:
+                - "/etc/shadow"
+                - "/etc/passwd"
+                - "/etc/sudoers"
+                - "/etc/kubernetes/"
+                - "/var/run/secrets/"
+                - "/run/secrets/"
+                - "/root/.ssh/"
+                - "/var/lib/postgresql/.pgpass"
+        - matchArgs:
+            - index: 0
+              operator: "Postfix"
+              values:
+                - ".env"
+                - "/environ"
+                - "id_rsa"
+                - "id_ed25519"
+                - ".pgpass"
+                - ".git-credentials"
+                - ".bash_history"
+                - "authorized_keys"
+        # Writes to persistence locations, code and web roots.
+        - matchArgs:
+            - index: 0
+              operator: "Prefix"
+              values:
+                - "/etc/cron"
+                - "/var/spool/cron/"
+                - "/etc/ld.so.preload"
+                - "/etc/profile"
+                - "/etc/systemd/"
+                - "/usr/share/nginx/html/"
+                - "/etc/nginx/"
+            - index: 1
+              operator: "Mask"
+              values:
+                - "2"
+        - matchArgs:
+            - index: 0
+              operator: "Postfix"
+              values:
+                - ".py"
+                - ".so"
+                - ".bashrc"
+                - ".profile"
+                - ".js"
+                - ".html"
+            - index: 1
+              operator: "Mask"
+              values:
+                - "2"
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: hydranet-network
+spec:
+  kprobes:
+    # Outbound TCP connections.
+    - call: "tcp_connect"
+      syscall: false
+      args:
+        - index: 0
+          type: "sock"
+      selectors:
+        - matchArgs:
+            - index: 0
+              operator: "NotDAddr"
+              values:
+                - "127.0.0.1"
+                - "::1"
+    # Inbound TCP connections (the accepted socket is the return value).
+    - call: "inet_csk_accept"
+      syscall: false
+      return: true
+      args:
+        - index: 0
+          type: "sock"
+      returnArg:
+        index: 0
+        type: "sock"
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: hydranet-privileges
+spec:
+  kprobes:
+    - call: "sys_setuid"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+    - call: "sys_setgid"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+    - call: "sys_setreuid"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+        - index: 1
+          type: "int"
+    - call: "sys_setresuid"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+        - index: 1
+          type: "int"
+        - index: 2
+          type: "int"
+    - call: "sys_capset"
+      syscall: true
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: hydranet-namespaces-kernel
+spec:
+  kprobes:
+    - call: "sys_unshare"
+      syscall: true
+      args:
+        - index: 0
+          type: "int" # CLONE_* flags
+    - call: "sys_setns"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+        - index: 1
+          type: "int"
+    - call: "sys_mount"
+      syscall: true
+      args:
+        - index: 0
+          type: "string" # source
+        - index: 1
+          type: "string" # target
+        - index: 2
+          type: "string" # filesystem type
+    - call: "sys_ptrace"
+      syscall: true
+      args:
+        - index: 0
+          type: "int" # request
+        - index: 1
+          type: "int" # pid
+    - call: "sys_memfd_create"
+      syscall: true
+      args:
+        - index: 0
+          type: "string"
+    - call: "sys_finit_module"
+      syscall: true
+      args:
+        - index: 0
+          type: "int"
+    - call: "sys_bpf"
+      syscall: true
+      args:
+        - index: 0
+          type: "int" # command
