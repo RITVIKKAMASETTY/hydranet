@@ -1,0 +1,336 @@
+HYDRANET: ATTACK DETECTION WORK
+Before and after summary (status as of 2026-12-12)
+=================================================
+
+Nothing has been committed. Every change below is still uncommitted in the
+working tree. The last commit is 1a80b4f ("docs: Add Readme.").
+
+
+1. WHAT WAS THERE BEFORE
+------------------------
+
+HydraNet was a Go Kubernetes isolator. It had:
+
+  - An admission webhook and an agent DaemonSet (cmd/main.go).
+  - An isolator that uses Cilium (CCNP / CCEC policies) to cut a Pod off
+    from the network.
+  - A basic Tetragon telemetry collector (core/telemetry/collector.go and
+    tetragon.go).
+  - Config and Kubernetes manifests (core/config, k8s/hydranet-webhook).
+
+It had none of the following:
+
+  - Attack detection logic. Nothing decided whether activity was an attack.
+  - A way to tell the app reading .env apart from an attacker reading .env.
+  - Tetragon TracingPolicies for file, network, privilege or namespace
+    events.
+  - A lab app, a traffic generator, a dataset, or a trained model.
+  - A test cluster setup.
+
+
+2. WHAT IS THERE NOW
+--------------------
+
+New directories and files:
+
+  k8s/tetragon/hydranet-tracing-policies.yaml
+      Four TracingPolicies for Tetragon 1.8:
+        - file access (security_file_permission), for secrets, persistence
+          paths and code;
+        - tcp_connect and inet_csk_accept;
+        - privilege changes;
+        - namespace syscalls.
+      All four are verified enabled.
+
+  core/telemetry/destination.go, export.go, tetragon_test.go
+  (and changes to collector.go and tetragon.go)
+      The collector now reads richer events: exec IDs, parent processes,
+      in_init_tree, arguments, file paths and destination classes. It can
+      also export events to files for building a dataset.
+
+  lab/
+      A FastAPI + React + Postgres lab app, with build.sh (supports
+      MINIKUBE_PROFILE), docker-compose and k8s manifests.
+
+  lab/traffic/
+      A benign traffic generator: Locust users plus operator activity
+      (admin exec sessions, DB maintenance, scaling, rollouts, Pod
+      deletions, probes). It has 11 tests.
+
+  detection/dataset/
+      collect.py, label.py, labeller.py
+          Labelling. Matches events to recorded runs, corrects clock
+          offsets, and attributes events to process trees and probes.
+      features.py
+          Builds 10 s windows every 5 s per Pod, with 51 features.
+      quality.py
+          Dataset quality checks.
+      importers/
+          Loaders for the public datasets LID-DS 2021 and ADFA-LD.
+      build_dataset.py, pipeline.sh
+      tests/
+          40 tests.
+      data/
+          8 benign runs, 4,363 windows (train 3,233, val 541, test 589).
+
+  detection/model/
+      rules.py
+          Hand-written rules. Each one either isolates or only alerts.
+      envelope.py
+          Per-workload "normal behaviour" limits (anomaly score).
+      model.py, train.py
+          Decision policy and LightGBM multiclass training, plus a
+          benign-only mode.
+      evaluate.py
+          Evaluation with one-sided 95% confidence bounds. Each check gets
+          PASS, FAIL, UNRESOLVED or N/A.
+      benign_check.py
+          False-alarm check on held-out normal data.
+      make_go_fixture.py
+          Generates test fixtures for the Go port.
+      run.sh
+      tests/
+          17 tests.
+      artifacts/benign/
+          The trained benign-only policy that is currently deployed.
+
+  core/detection/
+      The detector, ported to Go and running inside the agent:
+        - lgbm.go: LightGBM model loader, prediction and explanations;
+        - features.go: windowing and features, the same as the Python
+          version;
+        - detector.go: rules, envelope, decisions and the policy loader;
+        - respond.go: observe and enforce modes, and the call to the
+          isolator.
+      The tests check that Go matches Python. A decision takes about
+      34 µs.
+
+  Changes to existing files:
+    cmd/main.go
+        Loads the detector and feeds it every event.
+    core/config/config.go
+        Settings DETECTION_MODEL_DIR, DETECTION_MODE, DETECTION_LATENESS
+        and DETECTION_LOG.
+    k8s/hydranet-webhook/02-daemonset-service.yaml
+        Mounts the model ConfigMap and runs in observe mode.
+    go.mod
+        google.golang.org/protobuf is now a direct dependency.
+
+  Cluster:
+      A minikube profile "hydranet" with Cilium 1.20.5, Tetragon 1.8.0 and
+      cert-manager. The agent runs image hydranet:dev2 in OBSERVE mode
+      (it logs decisions and never isolates).
+
+
+3. EVERYTHING FIXED ALONG THE WAY
+---------------------------------
+
+ 1. False alarms from the secret rule (1.3% of normal windows).
+    Cause: the operator's "alembic current" migration check (run through
+    kubectl exec) reads .env.
+    Fix: a new feature, n_secret_access_by_shell, and the rule
+    secret_read_by_app_shell. The rule now fires only when a shell inside
+    the app's own process tree reads a secret. False alarms: 0.
+
+ 2. Anomaly false alerts of 1.6%.
+    Cause: the training data never included frontend admin sessions.
+    Fix: the generator now visits every workload first. Three more runs
+    were recorded. False alerts: 0%.
+
+ 3. Labeller "commands not found" warnings.
+    Cause: one admin session was split across two replicas.
+    Fix: each session now stays on one Pod. A new test fails on the old
+    code.
+
+ 4. build_dataset crash.
+    Cause: mixing [us] and [ns] timestamp units in the container_start
+    fill.
+    Fix: both are converted to ns.
+
+ 5. Runtime detection.
+    Fix: the runtime now comes from any init-tree event that has a binary
+    name, not only the first event. A fallback test was added.
+
+ 6. Go fixture events in the wrong order.
+    Cause: timestamps were sorted as strings.
+    Fix: they are sorted by parsed time.
+
+ 7. Port-forward dying mid-run.
+    Fix: a supervisor restarts it, and the restarts are recorded in the
+    run manifest.
+
+ 8. Mac sleep caused a 213 s telemetry gap (run 108).
+    Fix: the generator detects stalls, and the docs recommend
+    "caffeinate -i".
+
+ 9. Shell rules fired during container startup.
+    Fix: an _after_startup guard.
+
+10. Macro-F1 showed PASS on benign-only data, which was meaningless.
+    Fix: it now shows N/A when there are no attacks.
+
+11. Two pandas problems:
+      - a read-only copy-on-write array (fixed with .copy());
+      - groupby.apply crashing on an empty frame (replaced with a
+        vectorised version).
+
+12. The detector needed a model file even with no attack data.
+    Fix: a benign-only policy (rules + envelope) loads without model.txt,
+    in both Python and Go.
+
+13. Disk full during the image build.
+    Fix: cleared the minikube download cache and the Docker build cache
+    (about 21 GB freed).
+
+
+4. VERIFIED RESULTS
+-------------------
+
+  - Rule hits on 4,363 normal windows: 0.
+  - Anomaly alerts on held-out normal windows: 0 / 1,130 (95% upper bound
+    0.26%).
+  - Live 8-minute run (6,370 requests and 13 operator actions): 0 alerts
+    and 0 isolations.
+  - Test case: a harmless write to /etc/cron.d in a test Pod was caught
+    within one window (persistence_write). Observe mode only logged it.
+  - Tests: Go passes (including race checks); Python dataset 40, model 17
+    and generator 11 all pass. ruff is clean.
+
+
+6. UPDATE 2026-12-12: FIRST TRAINED ATTACK MODEL
+------------------------------------------------
+
+I generated real attack telemetry using the external, maintained
+falcosecurity/event-generator (a public detection-testing tool), not by
+authoring any exploit myself. New tooling:
+
+  lab/attack/run_eventgen.py + actions.json
+      Deploys event-generator into the lab cluster per attack class, times
+      each phase, and records a runlog in the normal schema. The existing
+      collect -> label -> build_dataset pipeline then runs unchanged.
+
+What the tool reliably trips against this app's sensors:
+  - rce_shell: exec from /dev/shm, fileless memfd (/proc/self/fd), and
+    drop-and-execute. Rich exec + syscall capture.
+  - persistence: sym/hard links over sensitive files (ln + /etc/shadow).
+  It does NOT register secret_access, file_read_traversal (its in-process
+  reads and `find` do not trip the file sensor) or reverse_shell_c2 (its
+  network tools fail in the image). Those still need your own runs.
+
+Dataset now has attacks: 4 attack runs (seeds 201-204), split 2 train /
+1 val / 1 test. Windows: train 3957 benign / 82 persistence / 82 rce_shell;
+val 848/40/42; test 885/44/48.
+
+First trained MULTICLASS model (artifacts/lab), classes
+[benign, persistence, rce_shell]:
+  - macro-F1 0.95 on test (PASS, target >= 0.85).
+  - benign 885/885 correct on test (no false alerts).
+  - window F1: benign 0.995, persistence 0.952, rce_shell 0.901.
+  - known_incident_detection 0.875 = 7/8 (FAIL vs 0.95, few incidents).
+  - benign_alert_rate and false_isolations: 0 observed but UNRESOLVED
+    (too little data to prove the targets).
+  - explained_decisions PASS.
+  - cleanup flagged: the fileless_exec rule has benign hits; narrow it.
+
+Bug fixed this session: the labeller treats an empty `match: {}` as falsy
+and skips attribution. Use `{"descendants": true}`. (run_eventgen.py now
+does.)
+
+The live agent still runs the benign-only policy in observe mode; this
+multiclass model is an artifact and is NOT yet deployed.
+
+
+7. UPDATE 2026-12-12 (later): FULL SIX-CLASS MODEL, DEPLOYED
+-----------------------------------------------------------
+
+The three classes the event-generator could not cover were added using
+authorised, non-destructive actions run against the lab (Atomic Red Team
+file-read/traversal tests and a plain HTTP beacon for C2 -- no exploits, no
+interactive reverse shell). Tooling added: lab/attack/HOW-TO-add-classes.md,
+templates/your-runs.jsonl, retrain_from_run.sh.
+
+New feature: n_traversal (added to dataset/features.py AND core/detection/
+features.go, with the Go parity fixture regenerated and Go tests passing).
+It marks reads reached via "../" in the command line, so file_read_traversal
+is separable from secret_access (kernel-resolved paths lose the "../").
+
+Leakage: build_dataset.py now has _dedupe_attack_pods -- an attacker pod that
+collect.py pulls into a neighbouring run (time slack) is kept only in its home
+run, so no attack workload spans more than one split. Verified: no attack
+workload in >1 split; each run in exactly one split.
+
+Final model (artifacts/lab), classes [benign, secret_access,
+file_read_traversal, rce_shell, persistence, reverse_shell_c2]:
+  macro-F1 0.96 (PASS); known_incident_detection 1.00; benign 1345/1345 on
+  test (0 false positives). Per-class F1 (test): benign 1.00, traversal 0.97,
+  rce_shell 0.96, persistence 0.95, reverse_shell_c2 0.95, secret_access 0.91.
+  benign_alert_rate and false_isolations still UNRESOLVED (need more Pod-hours
+  to prove at 95% confidence).
+
+Deployed: agent image rebuilt as hydranet:dev3 (with n_traversal), ConfigMap
+hydranet-detection-model updated with model.txt + policy/envelope/baseline,
+agent rolled out. Live log: "Detection enabled: mode=observe, classes=[benign
+reverse_shell_c2 persistence rce_shell secret_access file_read_traversal]".
+Live check: a secret read was classified secret_access (p=0.98), alerted, and
+isolated nothing (observe mode). A .dockerignore was added (the build was
+copying the telemetry dirs).
+
+
+8. STILL TO DO
+--------------
+
+Done since the earlier drafts of this list (see sections 6-7):
+  - Attack runs recorded and the classifier trained on all six classes.
+  - Detection rates measured (macro-F1 0.96, 100% incident detection).
+  - The six-class model is deployed live in observe mode.
+
+Remaining (hardening, not the goal):
+  - Collect more benign + attack soak data so the benign-alert rate and the
+    false-isolation rate move from UNRESOLVED to a proven bound at 95%
+    confidence. More runs per class also steady the rarer classes.
+  - Review class_map.json (the attack-category mapping for public datasets).
+  - Optional: download LID-DS 2021 / ADFA-LD to add more attack variety.
+  - Optional: alert fan-out (Slack/webhook/SIEM) and an unisolate/recovery
+    path -- neither is integrated yet.
+  - Switch to DETECTION_MODE=enforce only after the rates above are proven.
+
+See detection/MODEL-GUIDE.md for how to use, retrain, redeploy and operate
+the model.
+
+
+9. LATENCY: IMMEDIATE RULES (Dec 2026)
+--------------------------------------
+
+Problem: the detector decided only at window close. A clear-cut attack could
+wait up to a stride (5s) plus the lateness margin (2s) plus window fill before
+any decision -- about 5s worst case -- before containment could even be
+queued. The design doc (Sec 6, 11) says high-confidence event rules should run
+immediately.
+
+Fix (core/detection): the rules that depend only on a single event's own flags
+-- a pure count>0 over a per-event boolean -- are now marked Immediate and
+evaluated the instant that event arrives, in Detector.Observe, instead of only
+at window close. For such a rule, "it fired somewhere in the window" is exactly
+"some event set its flag", so emitting on the event is the same decision,
+earlier. Immediate rules:
+  cloud_metadata_access, kernel_module_or_bpf, namespace_manipulation,
+  persistence_write, exec_from_temp (all isolate), plus ptrace and
+  fileless_exec (alert).
+Containment latency for these drops from ~5s to the moment the event is seen.
+
+Unchanged: the LightGBM model, the anomaly envelope, the two-consecutive-window
+model-isolation confirmation, and the three gated rules (shell_from_app_runtime,
+secret_read_by_app_shell, setuid_exec_in_app) still decide at window close --
+they read window aggregates (e.g. the no-exec-probe guard) that a single event
+cannot supply. Decide() is untouched, so per-window scores, the Python parity
+tests, and all evaluation metrics are unchanged; this is purely a runtime
+latency change.
+
+Each (pod, immediate-rule) emits at most once per window span so repeated
+events do not spam. The event's window still produces its own full decision at
+close. Immediate decisions carry immediate=true and set window_start/window_end
+to the event's timestamp. The responder already dedupes isolation per pod, so an
+immediate isolate plus its later window decision isolate the pod once.
+
+New test: TestImmediateRuleFiresOnEventWithoutWaitingForWindow. Full Go suite
+and go vet pass.
