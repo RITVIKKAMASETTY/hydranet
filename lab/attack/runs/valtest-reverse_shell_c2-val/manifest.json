@@ -1,0 +1,1 @@
+{"run_id":"valtest-reverse_shell_c2-val","namespace":"hydranet-lab","adversarial":true,"ts_start":"2026-12-12T09:08:05.000Z","ts_end":"2026-12-12T09:09:03.000Z","classes":{"reverse_shell_c2":"x"}}

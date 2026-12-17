@@ -1,0 +1,9 @@
+{
+  "run_id": "20261212T085040Z-victim-c2",
+  "namespace": "hydranet-lab",
+  "attack_source": "python outbound beacon to listener (C2 signature)",
+  "adversarial": true,
+  "ts_start": "2026-12-12T08:50:00.000Z",
+  "ts_end": "2026-12-12T08:58:00.000Z",
+  "classes": {"reverse_shell_c2": "T1059"}
+}

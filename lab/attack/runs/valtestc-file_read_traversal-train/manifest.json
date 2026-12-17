@@ -1,0 +1,1 @@
+{"run_id":"valtestc-file_read_traversal-train","namespace":"hydranet-lab","adversarial":true,"ts_start":"2026-12-12T09:45:43.000Z","ts_end":"2026-12-12T09:49:48.000Z","classes":{"file_read_traversal":"T1083"}}
