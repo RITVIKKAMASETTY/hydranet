@@ -1,0 +1,31 @@
+
+# Lab frontend build output
+lab/frontend/node_modules/
+lab/frontend/dist/
+
+# Traffic generator
+lab/traffic/.venv/
+lab/traffic/runs/
+__pycache__/
+
+# Detection dataset tooling
+detection/dataset/.venv/
+detection/dataset/data/
+
+# Detection model
+detection/model/.venv/
+detection/model/artifacts/
+
+# Attack-run raw telemetry (regenerable; keep runlog.jsonl + manifest.json)
+lab/attack/runs/*/events/
+lab/attack/runs/**/events/
+
+# Tests and fixtures kept out of this PR (per review: "model tests, not repo").
+# They remain on disk; re-track them in a dedicated tests PR when wanted.
+core/detection/testdata/
+core/detection/*_test.go
+core/telemetry/*_test.go
+detection/dataset/tests/
+detection/model/tests/
+detection/model/make_go_fixture.py
+lab/traffic/tests/

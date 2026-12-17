@@ -1,0 +1,12 @@
+detection/
+lab/
+k8s/
+*.md
+CHANGES-detection.txt
+.git/
+**/node_modules/
+**/.venv/
+**/__pycache__/
+**/data/
+**/runs/
+**/artifacts/
