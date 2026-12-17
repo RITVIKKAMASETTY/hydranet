@@ -1,0 +1,1 @@
+{"run_id":"rich-reverse_shell_c2-test","namespace":"hydranet-lab","adversarial":true,"ts_start":"2026-12-12T10:08:15.000Z","ts_end":"2026-12-12T10:09:47.000Z","classes":{"reverse_shell_c2":"T1059"}}
