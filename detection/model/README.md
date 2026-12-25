@@ -35,7 +35,7 @@ took:
 | more surprising than 99% of benign events | + the excess, at most 8 |
 | hits a weak rule (metadata endpoint, kernel module or BPF, namespaces, persistence write, exec from a temp directory) | + 4, once per rise |
 | hits a strong rule (all others) | + 8, once per rise |
-| normal | − 0.1 at most |
+| normal | − 0.1 at most, and − 1 per second at most for all normal events together |
 
 - **alert**: a new rule hit, one event with surprise ≥ τ_event, or severity ≥
   τ_alert. The envelope alerts separately, per 5 s window;
@@ -145,6 +145,9 @@ counts as detected if any of its events alerts. Times run from its first event.
 - **Settings chosen with the attacks in view.** The thresholds use benign data
   only, but the decay, the cap and the single-event alert were picked by comparing
   results on the 51 attack runs. New attacks are needed for an independent number.
+- **Slow attacks in very busy Pods.** With 20 normal events per second, one attack
+  event every 5 s still isolates. One every 10 s or more mostly only alerts (see
+  `../BENCHMARK.md`).
 - **No rule, no isolation.** An attack that hits no rule only alerts, however
   unusual it is.
 - **Very fast attacks can finish first.** Isolation starts at the deciding event

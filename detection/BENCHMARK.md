@@ -49,6 +49,42 @@ From the start of the attack run to the event that triggers the decision.
 - **Not included:** the delay until Tetragon delivers an event to the agent, and the
   time Cilium takes to apply the isolation. Both need a live run.
 
+## Slow attacks in busy Pods
+
+The 51 attack runs again, with their events spread out and recorded normal backend
+events in between. Seeds 7 / 8 / 9, runs isolated of 51:
+
+| Attack event every | Normal events/s | Decay 0.1 per event | Also at most 1 per second |
+|---|---|---|---|
+| 5 s | 2 | 40 / 41 / 40 | 40 / 41 / 40 |
+| 30 s | 0.5 | 40 / 40 / 40 | 40 / 40 / 40 |
+| 1 s | 20 | 40 / 40 / 39 | 41 / 41 / 41 |
+| 5 s | 20 | 2 / 3 / 2 | 36 / 36 / 36 |
+| 10 s | 20 | 0 / 0 / 0 | 3 / 5 / 4 |
+| 30 s | 10 | 0 / 0 / 0 | 0 / 0 / 0 |
+
+- The limit per second is what the detector uses. It changes none of the detection
+  or time results above, and isolates no normal Pod.
+- The spacing is synthetic, and the limit was chosen on these runs.
+- Exponential decay over time was also tried, with half-lives from 10 s to 30 min.
+  With a half-life of 60 s, only 0 / 22 / 26 runs isolate as recorded: benign bursts
+  add up before time can lower them, which raises the threshold. With 10 s, 37 / 41 / 41 isolate as recorded but none with one
+  attack event every 30 s.
+
+## Highest severity of normal Pods
+
+Over the 116 training and validation Pods that set the thresholds:
+
+| Seed | Median | 90% | 99% | Highest | Isolation threshold |
+|---|---|---|---|---|---|
+| 7 | 1.0 | 10.8 | 18.6 | 18.8 | 23.5 |
+| 8 | 1.9 | 9.1 | 12.2 | 18.1 | 22.6 |
+| 9 | 1.3 | 10.7 | 14.3 | 19.1 | 23.9 |
+
+Longer streams do not reach a higher severity (rank correlation 0.06 to 0.12 before
+the limit per second). `policy.json` lists these numbers and the highest per
+workload under `calibration.benign_severity`.
+
 ## Memory
 
 ![Detector memory by number of Pods](memory-per-pod.png)

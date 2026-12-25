@@ -57,6 +57,17 @@ attack during it would be learned as normal.
 **Phase 3: feedback.** Refit when a workload's behaviour drifts, for example
 after a release. Use confirmed incidents to measure detection and to add rules.
 
+### To settle while fine-tuning
+
+- **Unknown events must not become normal.** A new workload's unseen event types all
+  become one "unknown" token. Fine-tuning without growing the vocabulary would teach
+  the model that "unknown" is normal, attack programs included.
+- **Isolation threshold.** It follows the highest severity of any benign Pod, so one
+  Pod can set it. Compare a quantile or fixed-length episodes on new benign data and
+  new attacks. On the 51 known runs they isolate up to 4 more.
+- **False alerts.** 0.12 to 0.16% of benign events alert, above the 0.1% target,
+  mostly while Pods start.
+
 ## 5. Artifacts
 
 Fine-tuning changes the network weights, so each fine-tuned workload has its own

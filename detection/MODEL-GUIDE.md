@@ -43,7 +43,8 @@ Python builds the dataset and trains. Go runs the same logic in the agent.
 - **Isolation needs two layers to agree.** A first start of PostgreSQL or an
   operator's debug session is very unusual too. Without a rule hit it only alerts.
 - **Normal events lower the severity slowly.** Otherwise a busy Pod's traffic would
-  hide the attack events in between.
+  hide the attack events in between. A limit per second keeps this true at high
+  event rates.
 - **State per Pod UID.** A StatefulSet reuses Pod names. A new Pod must not
   inherit the history, or the isolation, of the old one.
 - **Observe first.** The agent logs decisions by default and isolates only with
@@ -65,7 +66,7 @@ Artifacts in `DETECTION_MODEL_DIR`:
 | File | Contents |
 |---|---|
 | `model.json` or `model.json.gz` | GRU weights, vocabulary, token frequencies |
-| `policy.json` | severity settings (`surprise_floor`, `event_cap`, `decay`), thresholds (`tau_event`, `tau_alert`, `tau_isolate`, `tau_anomaly`), feature order, window settings |
+| `policy.json` | severity settings (`surprise_floor`, `event_cap`, `decay`, `decay_per_second`), thresholds (`tau_event`, `tau_alert`, `tau_isolate`, `tau_anomaly`), feature order, window settings |
 | `envelope.json` | highest benign value per workload and feature |
 | `baseline.json` | binaries, paths and destinations seen per workload, for the novelty features |
 

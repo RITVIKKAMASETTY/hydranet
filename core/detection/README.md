@@ -16,14 +16,15 @@ out: nothing, alert or isolate, each with a class and an explanation.
 
 Every event changes its Pod's **severity** as it arrives. An unusual event raises
 it by how unusual it is, at most 8. A rule hit adds 4 (weak rules) or 8 (strong
-rules), once per rise. A normal event lowers it by at most 0.1.
+rules), once per rise. A normal event lowers it by at most 0.1, and all
+normal events together by at most 1 per second.
 
 - **Alert:** a new rule hit, one very unusual event (`tau_event`), severity ≥
   `tau_alert`, or envelope score ≥ `tau_anomaly`.
 - **Isolate:** severity ≥ `tau_isolate` **and** at least one rule hit since it was
   last 0. Unusual behaviour alone never isolates.
 
-Time plays no part: an attack of 10 ms and the same attack spread over minutes
+Apart from that limit per second, time plays no part: an attack of 10 ms and the same attack spread over minutes
 reach the same severity. A Pod without events for ten minutes is forgotten, and
 starts again at 0. Only the envelope uses time windows, and it only alerts.
 
