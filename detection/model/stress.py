@@ -11,6 +11,7 @@ test attacks under harder conditions, always after a stretch of normal events:
 - familiar only:  as "in backend", but only events whose type also occurs in
                   benign training data, so only their order is odd
 
+The streams carry no times, so the decay per second is not limited (model.py track).
 Rules are left out, so the numbers are the sequence model's own. Each condition
 is also scored without the GRU, by token frequency alone ("order-free"). Where
 that does as well, the order of events added nothing.
@@ -52,7 +53,7 @@ def order_free(model: SequenceModel, streams: list[list[str]]) -> list[np.ndarra
 
 
 def _peaks(surprises: list[np.ndarray], floor: float) -> np.ndarray:
-    return np.array([max((step.severity for step in track(s, [[]] * len(s), floor)), default=0.0) for s in surprises])
+    return np.array([max((step.severity for step in track(s, [[]] * len(s), None, floor)), default=0.0) for s in surprises])
 
 
 def _alerts(surprises: list[np.ndarray], floor: float, tau_event: float, tau_alert: float) -> np.ndarray:
@@ -89,7 +90,7 @@ def stress_test(events: pd.DataFrame, model: SequenceModel, policy: Policy, seed
         (f"attack: in busy {HOST}", [(c, splice(t, stretch(200), BUSY)) for c, t in attacks]),
         (f"attack: in {HOST}, familiar only", [(c, splice(t, stretch(200), 0)) for c, t in familiar]),
     ]
-    free = [[(s, [[]] * len(s)) for s in order_free(model, benign_streams(events, split))] for split in ("train", "val")]
+    free = [[(s, [[]] * len(s), None) for s in order_free(model, benign_streams(events, split))] for split in ("train", "val")]
     free_floor, free_event, free_alert, _ = severity_thresholds(*free, policy.calibration["target_alert_rate"])
     out = []
     for name, rows in conditions:

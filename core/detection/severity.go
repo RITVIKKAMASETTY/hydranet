@@ -22,17 +22,23 @@ type Surprise struct {
 // event updates it as it arrives: unusual events and rule hits raise it, normal
 // events slowly lower it. It does not depend on how long an attack takes.
 type podSeverity struct {
-	stream   *Stream
-	severity float64
-	hits     []Rule     // rules hit since the severity was last 0
-	evidence []Surprise // latest events that raised it
-	lastSeen time.Time
+	stream    *Stream
+	severity  float64
+	allowance float64    // how much the severity may still decay now
+	hits      []Rule     // rules hit since the severity was last 0
+	evidence  []Surprise // latest events that raised it
+	lastSeen  time.Time
 }
 
 // add updates the severity with one event (model.py track). It returns the
 // rules hit for the first time in this rise, and whether the event raised it.
-func (s *podSeverity) add(token string, surprise float64, hits []Rule, p *Policy) (fresh []Rule, raised bool) {
-	change := min(max(surprise-p.SurpriseFloor, -p.Decay), p.EventCap)
+func (s *podSeverity) add(at time.Time, token string, surprise float64, hits []Rule, p *Policy) (fresh []Rule, raised bool) {
+	if at.After(s.lastSeen) {
+		s.allowance = min(p.DecayPerSecond, s.allowance+at.Sub(s.lastSeen).Seconds()*p.DecayPerSecond)
+		s.lastSeen = at
+	}
+	change := min(max(surprise-p.SurpriseFloor, -min(p.Decay, s.allowance)), p.EventCap)
+	s.allowance += min(change, 0)
 	s.severity = max(0, s.severity+change)
 	if s.severity == 0 {
 		s.hits, s.evidence = nil, nil
@@ -62,9 +68,6 @@ func (d *Engine) score(e telemetry.Event, ctx eventContext) Decision {
 		pod = &podSeverity{stream: d.Model.NewStream()}
 		d.severity[key] = pod
 	}
-	if e.Timestamp.After(pod.lastSeen) {
-		pod.lastSeen = e.Timestamp
-	}
 	var matched []Rule
 	for _, r := range Rules {
 		if r.Match(e, ctx) {
@@ -73,7 +76,7 @@ func (d *Engine) score(e telemetry.Event, ctx eventContext) Decision {
 	}
 	token := eventToken(e)
 	surprise := pod.stream.Surprise(token)
-	fresh, raised := pod.add(token, surprise, matched, &d.Policy)
+	fresh, raised := pod.add(e.Timestamp, token, surprise, matched, &d.Policy)
 
 	p := &d.Policy
 	dec := Decision{

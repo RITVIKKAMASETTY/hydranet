@@ -96,13 +96,14 @@ var Rules = []Rule{
 // Policy is policy.json from detection/model/train.py.
 type Policy struct {
 	FeatureColumns []string `json:"feature_columns"`
-	SurpriseFloor  float64  `json:"surprise_floor"` // events above it raise the severity
-	EventCap       float64  `json:"event_cap"`      // the most one event's surprise can add
-	Decay          float64  `json:"decay"`          // the most a normal event takes away
-	TauEvent       float64  `json:"tau_event"`      // surprise of one event that alerts
-	TauAlert       float64  `json:"tau_alert"`      // severity that alerts
-	TauIsolate     float64  `json:"tau_isolate"`    // severity that isolates, with a rule hit
-	TauAnomaly     float64  `json:"tau_anomaly"`    // envelope score that alerts
+	SurpriseFloor  float64  `json:"surprise_floor"`   // events above it raise the severity
+	EventCap       float64  `json:"event_cap"`        // the most one event's surprise can add
+	Decay          float64  `json:"decay"`            // the most a normal event takes away
+	DecayPerSecond float64  `json:"decay_per_second"` // the most all normal events of a second take away
+	TauEvent       float64  `json:"tau_event"`        // surprise of one event that alerts
+	TauAlert       float64  `json:"tau_alert"`        // severity that alerts
+	TauIsolate     float64  `json:"tau_isolate"`      // severity that isolates, with a rule hit
+	TauAnomaly     float64  `json:"tau_anomaly"`      // envelope score that alerts
 	StrideS        int      `json:"stride_s"`
 	WindowS        int      `json:"window_s"`
 }
@@ -259,8 +260,8 @@ func New(model *Model, policy Policy, envelope *Envelope, baseline *Baseline, la
 	if model == nil {
 		return nil, fmt.Errorf("no sequence model")
 	}
-	if min(policy.SurpriseFloor, policy.EventCap, policy.Decay, policy.TauEvent, policy.TauAlert, policy.TauIsolate,
-		policy.TauAnomaly) <= 0 {
+	if min(policy.SurpriseFloor, policy.EventCap, policy.Decay, policy.DecayPerSecond, policy.TauEvent,
+		policy.TauAlert, policy.TauIsolate, policy.TauAnomaly) <= 0 {
 		return nil, fmt.Errorf("policy lacks a severity setting: retrain with this version of detection/model")
 	}
 	if policy.StrideS <= 0 || policy.WindowS <= 0 || policy.WindowS%policy.StrideS != 0 {
