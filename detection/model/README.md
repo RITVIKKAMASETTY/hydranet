@@ -66,7 +66,7 @@ EVAL_ARGS="--cluster-pods 200 --strict" ./run.sh
 .venv/bin/python train.py    --data ../dataset/data/features --out artifacts/lab
 .venv/bin/python evaluate.py --data ../dataset/data/features --artifacts artifacts/lab
 
-# fine-tune an existing model on another workload's benign events
+# fine-tune an existing model on another workload's benign events (../finetune.sh does all steps)
 .venv/bin/python train.py --base artifacts/lab/model.json --data <features folder> --out artifacts/<name>
 ```
 

@@ -481,3 +481,18 @@ Results (three training seeds, attack runs replayed through the Go engine):
 Not done: this version has been replayed on recorded traffic, not deployed. The
 decay, the cap and the single-event alert were chosen with the 51 runs in view, so
 new attacks are needed for an independent number.
+
+
+15. FINE-TUNING FOR OTHER APPLICATIONS (2026-12-25)
+---------------------------------------------------
+
+  - detection/finetune.sh trains a model for one application from recorded normal
+    traffic. New event types get their own token.
+  - The agent uses one model per namespace (DETECTION_APPS_DIR), and the base model
+    for all others.
+  - lab/apps/wordpress is a second application with a traffic generator.
+  - The rules know PHP. Training tells Pods apart by UID.
+
+On WordPress, normal events with an alert fall from 66% to 0.13-0.20%. 44 to 55 of 62
+attack runs reach isolation, and no normal Pod does. Details and limits:
+detection/FINE-TUNING-PLAN.md.
