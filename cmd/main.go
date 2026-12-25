@@ -56,15 +56,18 @@ func main() {
 		responder *detection.Responder
 	)
 	if detectionCfg.ModelDir != "" {
-		engine, loadErr := detection.Load(detectionCfg.ModelDir, detectionCfg.Lateness)
+		profiles, loadErr := detection.LoadProfiles(detectionCfg.ModelDir, detectionCfg.AppsDir, detectionCfg.Lateness)
 		if loadErr != nil {
 			log.Fatalf("Error while loading the detection model: %v", loadErr)
 		}
-		detector = engine
+		detector = profiles
 		responder = detection.NewResponder(detectionCfg.Mode, detectionCfg.LogAll,
 			hydranetAgent.Isolator, hydranetAgent.KubeClient)
 		log.Printf("Detection enabled: mode=%s, sequence model with %d event types from %s",
-			detectionCfg.Mode, len(engine.Model.Vocab), detectionCfg.ModelDir)
+			detectionCfg.Mode, len(profiles.Base.Model.Vocab), detectionCfg.ModelDir)
+		for namespace, engine := range profiles.Namespaces {
+			log.Printf("Detection: namespace %s uses its own model with %d event types", namespace, len(engine.Model.Vocab))
+		}
 	}
 
 	if err := hydranetAgent.TelemetryCollector.Start(ctx); err != nil {

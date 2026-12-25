@@ -58,6 +58,7 @@ The agent reads these environment variables (see
 | Variable | Default | Meaning |
 |---|---|---|
 | `DETECTION_MODEL_DIR` | empty (off) | folder with `model.json` (or `model.json.gz`), `policy.json`, `envelope.json`, `baseline.json` |
+| `DETECTION_APPS_DIR` | empty | fine-tuned models: one such folder per namespace, named after it. Other namespaces use `DETECTION_MODEL_DIR` |
 | `DETECTION_MODE` | `observe` | `observe` logs decisions; `enforce` also isolates Pods |
 | `DETECTION_LATENESS` | `1s` | envelope only: how long to wait for late events before closing a window |
 | `DETECTION_LOG` | alerts | `all` logs every decision |
@@ -75,6 +76,36 @@ kubectl -n hydranet-system set env ds/hydranet-agent DETECTION_MODEL_DIR=/etc/hy
 
 Use `kubectl create -f -` instead of `replace` the first time. Avoid `apply`: it
 copies the file into an annotation, which has a smaller size limit.
+
+To add a model fine-tuned for one namespace (`detection/FINE-TUNING-PLAN.md`), create a
+second ConfigMap the same way, here `hydranet-model-wordpress` from
+`artifacts/wordpress`, and mount it under the namespace's name:
+
+```bash
+kubectl -n hydranet-system patch ds hydranet-agent --patch '
+spec:
+  template:
+    spec:
+      containers:
+        - name: hydranet
+          env: [{name: DETECTION_APPS_DIR, value: /etc/hydranet/apps}]
+          volumeMounts: [{name: detection-apps, mountPath: /etc/hydranet/apps, readOnly: true}]
+      volumes:
+        - name: detection-apps
+          projected:
+            sources:
+              - configMap:
+                  name: hydranet-model-wordpress
+                  items:
+                    - {key: model.json.gz, path: hydranet-wordpress/model.json.gz}
+                    - {key: policy.json, path: hydranet-wordpress/policy.json}
+                    - {key: envelope.json, path: hydranet-wordpress/envelope.json}
+                    - {key: baseline.json, path: hydranet-wordpress/baseline.json}
+'
+```
+
+The patch replaces the list of sources, so list every application in it. The agent
+does not start if a model is incomplete.
 
 Keep `observe` until the evaluation report and an observe period on real traffic
 show an acceptable false-isolation rate.

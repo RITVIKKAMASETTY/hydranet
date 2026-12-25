@@ -58,6 +58,9 @@ spec:
             # only logs decisions; "enforce" isolates Pods on isolate decisions.
             - name: DETECTION_MODEL_DIR
               value: ""
+            # Fine-tuned models, one folder per namespace (see core/detection/README.md).
+            - name: DETECTION_APPS_DIR
+              value: ""
             - name: DETECTION_MODE
               value: observe
           ports:

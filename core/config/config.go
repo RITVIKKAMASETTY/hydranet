@@ -51,6 +51,7 @@ func NewHydranetAgent() (*HydranetAgent, error) {
 // DetectionConfig configures the behavioural detector (core/detection).
 type DetectionConfig struct {
 	ModelDir string         // DETECTION_MODEL_DIR; empty disables detection
+	AppsDir  string         // DETECTION_APPS_DIR: fine-tuned models, one folder per namespace; may be empty
 	Mode     detection.Mode // DETECTION_MODE: observe (default) or enforce
 	Lateness time.Duration  // DETECTION_LATENESS: envelope only, wait for late events, default 1s
 	LogAll   bool           // DETECTION_LOG=all logs every decision, not only alerts
@@ -64,6 +65,7 @@ func DetectionConfigFromEnv() (DetectionConfig, error) {
 		return cfg, err
 	}
 	cfg.Mode = mode
+	cfg.AppsDir = strings.TrimSpace(os.Getenv("DETECTION_APPS_DIR"))
 	if value := strings.TrimSpace(os.Getenv("DETECTION_LATENESS")); value != "" {
 		if cfg.Lateness, err = time.ParseDuration(value); err != nil {
 			return cfg, fmt.Errorf("DETECTION_LATENESS: %w", err)
