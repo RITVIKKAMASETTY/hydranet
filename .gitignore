@@ -29,3 +29,6 @@ detection/dataset/tests/
 detection/model/tests/
 detection/model/make_go_fixture.py
 lab/traffic/tests/
+
+# Recorded runs of the lab applications
+lab/apps/*/runs/
