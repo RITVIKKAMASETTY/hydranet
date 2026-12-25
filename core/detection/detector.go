@@ -51,6 +51,8 @@ func isExec(e telemetry.Event) bool { return e.EventType == telemetry.EventProce
 
 func isShell(binary string) bool { return shells[basename(binary)] }
 
+func runsShell(e telemetry.Event) bool { return shells[program(e)] }
+
 // inRunningApp excludes exec probes and container start-up, when image
 // entrypoints run shells.
 func inRunningApp(e telemetry.Event, ctx eventContext) bool {
@@ -77,15 +79,17 @@ var Rules = []Rule{
 	{"ptrace", "privesc_escape", strong, func(e telemetry.Event, _ eventContext) bool {
 		return e.Function == "sys_ptrace"
 	}},
-	{"fileless_exec", "rce_shell", strong, func(e telemetry.Event, _ eventContext) bool {
-		return e.Function == "sys_memfd_create"
+	{"fileless_exec", "rce_shell", strong, func(e telemetry.Event, ctx eventContext) bool {
+		// PHP itself does it once at start-up, for the lock of its opcode cache.
+		phpStart := ctx.runtime == "php" && runtimeOf(program(e)) == "php" && ctx.sinceStart < startupSeconds
+		return e.Function == "sys_memfd_create" && !phpStart
 	}},
 	{"shell_from_app_runtime", "rce_shell", strong, func(e telemetry.Event, ctx eventContext) bool {
-		return isExec(e) && isShell(e.Binary) && !isShell(e.ParentBinary) && inRunningApp(e, ctx) &&
-			(ctx.runtime == "python" || ctx.runtime == "nginx" || ctx.runtime == "node")
+		return isExec(e) && runsShell(e) && !isShell(e.ParentBinary) && inRunningApp(e, ctx) &&
+			(ctx.runtime == "python" || ctx.runtime == "nginx" || ctx.runtime == "node" || ctx.runtime == "php")
 	}},
 	{"secret_read_by_app_shell", "secret_access", strong, func(e telemetry.Event, ctx eventContext) bool {
-		return pathCategory(e.FilePath) == "secret" && (isShell(e.Binary) || isShell(e.ParentBinary)) &&
+		return pathCategory(e.FilePath) == "secret" && (runsShell(e) || isShell(e.ParentBinary)) &&
 			inRunningApp(e, ctx)
 	}},
 	{"setuid_exec_in_app", "privesc_escape", strong, func(e telemetry.Event, _ eventContext) bool {

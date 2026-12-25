@@ -64,11 +64,24 @@ _HEX = re.compile(r"[0-9a-f]{8,}")
 _DIGITS = re.compile(r"\d+")
 
 RUNTIMES = [("python", re.compile(r"^python")), ("nginx", re.compile(r"^nginx")),
-            ("postgres", re.compile(r"^(postgres|postmaster)")), ("node", re.compile(r"^node"))]
+            ("postgres", re.compile(r"^(postgres|postmaster)")), ("node", re.compile(r"^node")),
+            ("php", re.compile(r"^(apache2|httpd|php)"))]
 
 
 def basename(path: str) -> str:
     return path.rsplit("/", 1)[-1] if path else ""
+
+
+# PHP's mail() starts exactly this through a shell. Only plain options are allowed, so
+# a command that was added to it, or a file it is told to write, still counts as a shell.
+MAIL_COMMAND = re.compile(r'^-c (?:-- )?"?/usr/sbin/sendmail(?: -[A-Za-z0-9@._-]+)*"?$')
+MAIL_SHELL = "sh-sendmail"
+
+
+def program(binary: str, args: str) -> str:
+    """The binary's basename, or MAIL_SHELL for a shell that only runs sendmail."""
+    name = basename(binary)
+    return MAIL_SHELL if name in SHELLS and MAIL_COMMAND.fullmatch(args or "") else name
 
 
 def normalize_path(path: str) -> str:
@@ -118,7 +131,7 @@ def _tree_depth(events: pd.DataFrame) -> pd.Series:
 
 def enrich(events: pd.DataFrame) -> pd.DataFrame:
     frame = events.copy()
-    frame["bin_base"] = frame["binary"].map(basename)
+    frame["bin_base"] = [program(b, a) for b, a in zip(frame["binary"], frame["args"], strict=True)]
     frame["parent_base"] = frame["parent_binary"].map(basename)
 
     frame["is_shell"] = frame["bin_base"].isin(SHELLS)
@@ -142,19 +155,23 @@ def enrich(events: pd.DataFrame) -> pd.DataFrame:
     # (the container's main process), e.g. python, nginx, postgres. Any event
     # counts, not only exec, so Pods that started before recording still get
     # one; the Go detector (core/detection) uses the same rule.
-    init_bins = frame.loc[frame["in_init_tree"] & (frame["bin_base"] != ""), ["run_id", "pod", "ts", "bin_base"]]
+    pod_keys = ["run_id", "pod", "pod_uid"]  # a StatefulSet reuses Pod names
+    init_bins = frame.loc[frame["in_init_tree"] & (frame["bin_base"] != ""), [*pod_keys, "ts", "bin_base"]]
     init_bins = init_bins.assign(runtime=init_bins["bin_base"].map(runtime_of)).sort_values("ts")
     recognised = init_bins[init_bins["runtime"] != "other"]
-    runtime = recognised.groupby(["run_id", "pod"])["runtime"].first()
-    frame = frame.join(runtime, on=["run_id", "pod"])
+    runtime = recognised.groupby(pod_keys)["runtime"].first()
+    frame = frame.join(runtime, on=pod_keys)
     frame["runtime"] = frame["runtime"].fillna("other")
 
     # Time since the container started; fall back to the Pod's first event.
-    first_seen = frame.groupby(["run_id", "pod"])["ts"].transform("min")
+    first_seen = frame.groupby(pod_keys)["ts"].transform("min")
     # Same unit on both sides: filling a [us] column with [ns] values gives object dtype.
     started = pd.to_datetime(frame["container_start"], utc=True, errors="coerce").dt.as_unit("ns")
     started = started.where(started.notna(), first_seen.dt.as_unit("ns"))
     frame["since_start_s"] = (frame["ts"] - started).dt.total_seconds().clip(lower=0)
+
+    # The Pod's own main program, not something started later.
+    frame["by_runtime"] = (frame["runtime"] != "other") & (frame["bin_base"].map(runtime_of) == frame["runtime"])
 
     frame["token"] = _tokens(frame)
     return frame
@@ -277,7 +294,7 @@ KEYS = ["run_id", "namespace", "pod", "window_start"]
 
 # events.parquet: the per-Pod event stream that the sequence model and the rules read.
 EVENT_COLUMNS = [
-    "run_id", "namespace", "pod", "workload", "ts", "token", "runtime", "since_start_s",
+    "run_id", "namespace", "pod", "pod_uid", "workload", "ts", "token", "runtime", "by_runtime", "since_start_s",
     "event_type", "function", "dest_class", "path_cat", "is_write", "is_shell", "parent_is_shell",
     "exec_from_temp", "setuid_binary", "in_init_tree", "maybe_exec_probe",
     "is_attack", "in_attack_window", "hard_negative", "label", "technique_ids",
@@ -375,8 +392,10 @@ def windowize(frame: pd.DataFrame, window_s: int = 10, stride_s: int = 5,
     novel_total = windows[["n_novel_bin", "n_novel_pair", "n_novel_path", "n_novel_dest"]].sum(axis=1)
     windows["frac_novel"] = (novel_total / windows["n_events"]).round(6)
     windows["in_startup"] = (windows["min_since_start_s"] < 60).astype("int64")
-    for runtime in ("python", "nginx", "postgres", "node", "other"):
+    named = ("python", "nginx", "postgres", "node")
+    for runtime in named:
         windows[f"rt_{runtime}"] = (windows["runtime"] == runtime).astype("int64")
+    windows["rt_other"] = (~windows["runtime"].isin(named)).astype("int64")
 
     windows = windows.join(_window_labels(e, min_attack_events))
 

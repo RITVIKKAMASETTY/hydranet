@@ -67,12 +67,14 @@ RULES: list[Rule] = [
          "ptrace() from an application container",
          lambda e: e["function"] == "sys_ptrace"),
     Rule("fileless_exec", "rce_shell", STRONG,
-         "memfd_create(), often used to run code without touching disk",
-         lambda e: e["function"] == "sys_memfd_create"),
+         "memfd_create(), often used to run code without touching disk; PHP itself does it once "
+         "at start-up, for the lock of its opcode cache",
+         lambda e: (e["function"] == "sys_memfd_create")
+         & ~((e["runtime"] == "php") & e["by_runtime"] & (e["since_start_s"] < STARTUP_S))),
     Rule("shell_from_app_runtime", "rce_shell", STRONG,
-         "the application process (python/nginx/node) started a shell, outside exec probes and start-up",
+         "the application process (python/nginx/node/php) started a shell, outside exec probes and start-up",
          lambda e: _exec(e) & e["is_shell"] & ~e["parent_is_shell"] & _in_running_app(e)
-         & e["runtime"].isin(["python", "nginx", "node"])),
+         & e["runtime"].isin(["python", "nginx", "node", "php"])),
     Rule("secret_read_by_app_shell", "secret_access", STRONG,
          "a shell (or its child) inside the application's process tree read a secret file "
          "(.env, service-account token, keys); kubectl exec sessions do not count",

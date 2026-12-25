@@ -16,9 +16,9 @@ from features import BENIGN, CLASS_PRIORITY, EVENT_COLUMNS, FEATURE_COLUMNS  # n
 
 __all__ = ["BENIGN", "CLASS_PRIORITY", "FEATURE_COLUMNS", "KEYS", "load_events", "load_windows", "window_settings"]
 
-# Offline identity of one Pod instance: run_id separates Pods that reuse a name
-# in different runs. The live detector uses the Pod UID instead.
-KEYS = ["run_id", "namespace", "pod"]
+# One Pod instance within one run. The UID separates Pods that reuse a name, for
+# example after a StatefulSet restart, as in the live detector.
+KEYS = ["run_id", "namespace", "pod", "pod_uid"]
 
 
 def _require(frame: pd.DataFrame, columns: list[str], path: Path) -> None:

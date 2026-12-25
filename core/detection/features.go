@@ -79,6 +79,7 @@ var (
 		{"nginx", regexp.MustCompile(`^nginx`)},
 		{"postgres", regexp.MustCompile(`^(postgres|postmaster)`)},
 		{"node", regexp.MustCompile(`^node`)},
+		{"php", regexp.MustCompile(`^(apache2|httpd|php)`)},
 	}
 )
 
@@ -88,6 +89,21 @@ func set(items ...string) map[string]bool {
 		out[item] = true
 	}
 	return out
+}
+
+// mailCommand is what PHP's mail() starts through a shell. Only plain options are
+// allowed, so a command that was added to it, or a file it is told to write,
+// still counts as a shell.
+var mailCommand = regexp.MustCompile(`^-c (?:-- )?"?/usr/sbin/sendmail(?: -[A-Za-z0-9@._-]+)*"?$`)
+
+// program is the basename of the event's binary, or "sh-sendmail" for a shell
+// that only runs sendmail (features.py program).
+func program(e telemetry.Event) string {
+	name := basename(e.Binary)
+	if shells[name] && mailCommand.MatchString(e.Arguments) {
+		return "sh-sendmail"
+	}
+	return name
 }
 
 func basename(path string) string {
@@ -229,7 +245,7 @@ func (w *Windower) Add(e telemetry.Event) eventContext {
 		pod.lastSeen = e.Timestamp
 	}
 
-	binBase := basename(e.Binary)
+	binBase := program(e)
 	if pod.runtime == "" && e.InInitTree && binBase != "" {
 		pod.runtime = runtimeOf(binBase)
 	}
@@ -305,7 +321,7 @@ func eventToken(e telemetry.Event) string {
 	detail := e.Function
 	switch e.EventType {
 	case telemetry.EventProcessExec, telemetry.EventProcessExit:
-		detail = basename(e.Binary)
+		detail = program(e)
 	case telemetry.EventFileAccess:
 		detail = pathCategory(e.FilePath) + "/" + e.FileAccess
 	case telemetry.EventNetConnect, telemetry.EventNetAccept:
@@ -420,7 +436,7 @@ func (w *Windower) finish(pod *podState, start time.Time, acc *accumulator) Wind
 	}
 	f[fi("frac_novel")] = math.Round(acc.novel/f[fi("n_events")]*1e6) / 1e6
 	runtime := pod.runtime
-	if runtime == "" {
+	if _, named := featureIndex["rt_"+runtime]; !named {
 		runtime = "other"
 	}
 	f[fi("rt_"+runtime)] = 1
