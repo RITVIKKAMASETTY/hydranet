@@ -28,7 +28,7 @@ import pandas as pd
 from common import HERE, load_events, load_windows, window_settings
 from envelope import Envelope
 from model import benign_streams, calibrate
-from seqmodel import EPOCHS, SequenceModel, fit
+from seqmodel import SequenceModel, fit
 
 
 def export_baseline(data: Path, out: Path) -> int:
@@ -45,7 +45,7 @@ def export_baseline(data: Path, out: Path) -> int:
 
 
 def train(data: Path, out: Path, seed: int = 7, target_alert_rate: float = 0.001,
-          epochs: int = EPOCHS, base: Path | None = None) -> dict:
+          epochs: int | None = None, base: Path | None = None) -> dict:
     events, windows = load_events(data / "events.parquet"), load_windows(data / "windows.parquet")
     settings = window_settings(data / "windows.parquet")
     model = fit(benign_streams(events, "train"), benign_streams(events, "val"),
@@ -71,7 +71,7 @@ def main() -> int:
                         help="output folder of build_dataset.py")
     parser.add_argument("--out", type=Path, default=HERE / "artifacts" / "lab")
     parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--epochs", type=int, default=EPOCHS)
+    parser.add_argument("--epochs", type=int, help="at most; training stops earlier once it no longer improves")
     parser.add_argument("--target-alert-rate", type=float, default=0.001)
     parser.add_argument("--base", type=Path, help="model.json to fine-tune")
     args = parser.parse_args()

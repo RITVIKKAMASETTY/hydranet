@@ -36,6 +36,8 @@ EPS = 0.01
 PIECE, STEP = 128, 32  # training reads pieces of PIECE events, one starting every STEP events
 EPOCHS = 40
 PATIENCE = 6
+# One application has few pieces, so an epoch is only a few steps.
+FINE_TUNE_EPOCHS, FINE_TUNE_PATIENCE = 600, 30
 BATCH = 128
 LEARNING_RATE = 3e-3
 UNK_RATE = 0.02  # share of input tokens hidden in training, so the GRU copes with unknown ones
@@ -110,6 +112,30 @@ class SequenceModel:
         return cls(raw["vocab"], np.array(raw["unigram"]), net, raw["info"])
 
 
+def extend(base: SequenceModel, tokens: set[str]) -> SequenceModel:
+    """A copy of ``base`` that also knows ``tokens``.
+
+    Without this, all new events of another application would be the one UNK token.
+    Fine-tuning would then teach the model that unknown events are normal, those of
+    an attack included. New tokens start with the weights of UNK, so the copy finds
+    them as surprising as before until it is trained.
+    """
+    vocab = base.vocab + sorted(tokens - set(base.vocab))
+    old, size = len(base.vocab) + 2, len(vocab) + 2
+    net = NextEvent(size)
+    source, target = base.net.state_dict(), net.state_dict()
+    with torch.no_grad():
+        for name, value in target.items():
+            if name in ("embed.weight", "out.weight", "out.bias"):
+                value[:old] = source[name][:old]
+                value[old:size] = source[name][UNK]
+            else:
+                value.copy_(source[name])
+        target["embed.weight"][size] = source["embed.weight"][old]  # the start-of-stream input stays last
+    return SequenceModel(vocab, np.concatenate([base.unigram, np.full(size - old, base.unigram[UNK])]), net,
+                         dict(base.info))
+
+
 def _pieces(streams: list[list[str]]) -> list[list[str]]:
     """Overlapping pieces, so that training also starts in the middle of a stream."""
     return [s[i:i + PIECE] for s in streams for i in range(0, len(s), STEP) if len(s[i:i + PIECE]) >= 4]
@@ -121,21 +147,24 @@ def _unique(model: SequenceModel, sequences: list[list[str]]) -> tuple[torch.Ten
     return ids, counts.float().sqrt()
 
 
-def fit(train: list[list[str]], val: list[list[str]], seed: int = 7, epochs: int = EPOCHS,
+def fit(train: list[list[str]], val: list[list[str]], seed: int = 7, epochs: int | None = None,
         init: SequenceModel | None = None) -> SequenceModel:
     """Train on benign event streams, keeping the epoch with the lowest loss on ``val``.
 
-    ``init`` starts from an existing model (fine-tuning) and keeps its vocabulary.
+    ``init`` starts from an existing model (fine-tuning) and adds the new event types.
     """
+    limit, patience = (FINE_TUNE_EPOCHS, FINE_TUNE_PATIENCE) if init else (EPOCHS, PATIENCE)
+    epochs = epochs or limit
     train, val = _pieces(train), _pieces(val)
     if not train:
         raise ValueError("no benign training events")
     torch.manual_seed(seed)
-    vocab = init.vocab if init else sorted({token for seq in train for token in seq})
-    net = NextEvent(len(vocab) + 2)
+    tokens = {token for seq in train for token in seq}
     if init:
-        net.load_state_dict(init.net.state_dict())
-    model = SequenceModel(vocab, np.zeros(len(vocab) + 2), net)
+        model = extend(init, tokens)
+    else:
+        model = SequenceModel(sorted(tokens), np.zeros(len(tokens) + 2), NextEvent(len(tokens) + 2))
+    vocab, net = model.vocab, model.net
     counts = np.ones(len(vocab) + 2)
     counts[PAD] = 0
     for seq in train:
@@ -173,11 +202,12 @@ def fit(train: list[list[str]], val: list[list[str]], seed: int = 7, epochs: int
         if current < best - 1e-4:
             best, best_epoch = current, epoch
             best_state = {k: v.clone() for k, v in net.state_dict().items()}
-        elif epoch - best_epoch >= PATIENCE:
+        elif epoch - best_epoch >= patience:
             break
     if best_state is not None:
         net.load_state_dict(best_state)
     model.info = {"epochs": epoch, "best_epoch": best_epoch or epoch, "seed": seed, "fine_tuned": init is not None,
+                  "new_event_types": len(vocab) - len(init.vocab) if init else 0,
                   "val_loss": best if best_state is not None else None, "train_sequences": len(train),
                   "distinct_sequences": len(ids), "parameters": sum(p.numel() for p in net.parameters())}
     return model
