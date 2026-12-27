@@ -102,7 +102,8 @@ workload under `calibration.benign_severity`.
   garbage collection. The process needs more: Go lets the heap grow to about twice
   the live size, and the rest of the agent is not included. The DaemonSet's limit is
   256 MiB.
-- A Pod without events for ten minutes is forgotten and frees its memory.
+- A Pod without events for ten minutes frees its memory. Only its runtime and start
+  time are kept, for at most 4096 Pods, because the rules need them when it wakes up.
 
 ## Results by test (seed 7)
 

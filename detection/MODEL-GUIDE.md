@@ -82,7 +82,8 @@ for _, d := range detector.Tick(time.Now()) { responder.Handle(d) } // every 2 s
 ```
 
 `Observe` returns the decision on the event, and envelope decisions for windows it
-closes. `Tick` closes windows when events stop arriving and forgets idle Pods.
+closes. `Tick` closes windows when events stop arriving and forgets idle Pods,
+except for their runtime and start time.
 
 `Responder` logs every alert. In enforce mode it isolates a Pod once per UID,
 tries up to three times, and refuses if another Pod has taken the name.

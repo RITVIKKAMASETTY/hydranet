@@ -1,8 +1,10 @@
 package detection
 
 import (
+	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -171,6 +173,17 @@ type podState struct {
 	windows        map[int64]*accumulator // keyed by window start, in strides since the epoch
 }
 
+// maxIdlePods limits how many idle Pods are remembered, far above what runs on
+// one node.
+const maxIdlePods = 4096
+
+// idlePod is what stays of a Pod without recent events. The main process
+// usually starts only once, so its runtime could not be learned again.
+type idlePod struct {
+	runtime             string
+	firstSeen, lastSeen time.Time
+}
+
 // Windower turns a stream of events into closed per-Pod windows, computing
 // the same features as features.py: W-second windows every S seconds, each
 // event joining the W/S windows that cover it.
@@ -180,6 +193,7 @@ type Windower struct {
 	baseline       *Baseline
 
 	pods      map[string]*podState // by podKey
+	idle      map[string]idlePod   // by podKey
 	execDepth map[string]int
 	exited    map[string]time.Time
 	watermark time.Time // windows ending at or before it are closed
@@ -190,7 +204,7 @@ type Windower struct {
 func NewWindower(window, stride time.Duration, baseline *Baseline) *Windower {
 	return &Windower{
 		window: window, stride: stride, copies: int64(window / stride), baseline: baseline,
-		pods: map[string]*podState{}, execDepth: map[string]int{}, exited: map[string]time.Time{},
+		pods: map[string]*podState{}, idle: map[string]idlePod{}, execDepth: map[string]int{}, exited: map[string]time.Time{},
 	}
 }
 
@@ -220,6 +234,10 @@ func (w *Windower) Add(e telemetry.Event) eventContext {
 	if pod == nil {
 		pod = &podState{namespace: e.PodNamespace, pod: e.PodName, uid: e.PodUID, firstSeen: e.Timestamp,
 			windows: map[int64]*accumulator{}}
+		if known, ok := w.idle[key]; ok {
+			pod.runtime, pod.firstSeen = known.runtime, known.firstSeen
+			delete(w.idle, key)
+		}
 		w.pods[key] = pod
 	}
 	if e.Timestamp.Before(pod.firstSeen) {
@@ -428,12 +446,21 @@ func (w *Windower) finish(pod *podState, start time.Time, acc *accumulator) Wind
 		End: start.Add(w.window), Features: f}
 }
 
-// Forget drops state of Pods idle since before cutoff and of processes that
-// exited before cutoff.
+// Forget drops state of Pods idle since before cutoff, except for their runtime
+// and start, and of processes that exited before cutoff.
 func (w *Windower) Forget(cutoff time.Time) {
 	for key, pod := range w.pods {
 		if len(pod.windows) == 0 && pod.lastSeen.Before(cutoff) {
+			w.idle[key] = idlePod{runtime: pod.runtime, firstSeen: pod.firstSeen, lastSeen: pod.lastSeen}
 			delete(w.pods, key)
+		}
+	}
+	if extra := len(w.idle) - maxIdlePods; extra > 0 {
+		keys := slices.SortedFunc(maps.Keys(w.idle), func(a, b string) int {
+			return w.idle[a].lastSeen.Compare(w.idle[b].lastSeen)
+		})
+		for _, key := range keys[:extra] {
+			delete(w.idle, key)
 		}
 	}
 	for id, at := range w.exited {
